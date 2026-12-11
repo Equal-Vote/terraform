@@ -129,5 +129,20 @@ jobs:
       - name: Check plan result
         if: steps.plan.outcome == 'failure'
         run: exit 1
+      # Only the newest commit on main may apply. Re-running an old run would
+      # otherwise re-apply that commit's code and silently undo everything
+      # merged since, without a plan anyone reviewed. To roll back, revert the
+      # commit in a PR instead. If two merges land close together, the first
+      # run stops here and the second applies both.
+      - name: Refuse to apply a stale commit
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::Not applying: $GITHUB_SHA is not the head of main ($head). To roll back, revert the commit in a PR."
+            exit 1
+          fi
       - if: github.ref == 'refs/heads/main'
         run: tofu apply -no-color -input=false plan.file
